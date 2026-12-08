@@ -12,7 +12,13 @@ command -v node >/dev/null 2>&1 || apt-get install -y nodejs
 command -v npm >/dev/null 2>&1 || apt-get install -y npm
 
 echo "-- Claude Code"
-command -v claude >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash   # native build, no Node needed
+# Native build, no Node needed. Big download, so retry on weak connections.
+for try in 1 2 3 4 5; do
+  command -v claude >/dev/null 2>&1 && break
+  [ "$try" -gt 1 ] && { echo "Download failed. Retrying in 10 s (try $try of 5)…"; sleep 10; }
+  curl -fsSL --retry 3 https://claude.ai/install.sh | bash || true
+done
+command -v claude >/dev/null 2>&1 || { echo "Could not download Claude Code. Switch Wi-Fi/mobile data and run the install line again."; exit 1; }
 
 echo "-- Bridge code"
 if [ -d "$HOME/Blaster/.git" ]; then
@@ -45,5 +51,4 @@ fi
 exec blaster-bridge
 EOF
 chmod +x "$HOME/.blaster/start.sh"
-rm -f /root/blaster-inside.sh
 echo "-- Inside Ubuntu: done ✓"

@@ -5,7 +5,6 @@
 # Works with proot-distro 4.x and 5.x (it never touches Ubuntu's folder directly).
 set -e
 BRANCH="${BLASTER_BRANCH:-claude-brain}"
-RAW="https://raw.githubusercontent.com/Vigneshh38/Blaster/$BRANCH/termux-bridge"
 
 say() { printf '\n\033[1;36m== %s ==\033[0m\n' "$1"; }
 in_ubuntu() { proot-distro login ubuntu -- "$@"; }
@@ -20,8 +19,10 @@ if in_ubuntu true >/dev/null 2>&1; then echo "Ubuntu already installed ✓"; els
 say "3/4  Installing Claude Code and the bridge inside Ubuntu"
 in_ubuntu apt-get update
 in_ubuntu apt-get install -y curl git ca-certificates
-in_ubuntu curl -fsSL -o /root/blaster-inside.sh "$RAW/inside.sh?t=$(date +%s)"
-in_ubuntu bash /root/blaster-inside.sh "$BRANCH"
+# Fresh copy of the code with git (GitHub's raw file cache can be minutes old).
+in_ubuntu rm -rf /root/Blaster
+in_ubuntu git clone -q -b "$BRANCH" https://github.com/Vigneshh38/Blaster /root/Blaster
+in_ubuntu bash /root/Blaster/termux-bridge/inside.sh "$BRANCH"
 
 say "4/4  Creating the 'blaster' command"
 cat > "$PREFIX/bin/blaster" <<'EOF'
