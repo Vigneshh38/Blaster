@@ -58,3 +58,13 @@ jobs:
           tag_name: build-${{ github.run_number }}
           name: PhonePilot build ${{ github.run_number }}
           files: PhonePilot.apk
+
+      - name: Publish test build (claude-brain branch)
+        if: github.ref == 'refs/heads/claude-brain'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: claude-build-${{ github.run_number }}
+          name: PhonePilot Claude test build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          files: PhonePilot.apk
