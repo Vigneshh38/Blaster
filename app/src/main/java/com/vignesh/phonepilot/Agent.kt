@@ -56,7 +56,7 @@ class Agent(private val svc: AgentService) {
             val bridge = svc.bridge
             if (!bridge.isConnected) {
                 log("Bridge not connected")
-                ui.status("Claude is not connected. Open Termux and run:  blaster-bridge")
+                ui.status("Claude is not connected. Open Termux and type:  blaster")
                 svc.voice.speak("Claude is not connected. Start the bridge in Termux.")
                 return
             }

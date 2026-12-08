@@ -45,7 +45,7 @@ class AgentService : AccessibilityService() {
         bridge.start()
         overlay.status(
             bridge.lastError?.let { "PhonePilot: $it" }
-                ?: "PhonePilot ready. Start blaster-bridge in Termux, then long-press 🎙 to speak."
+                ?: "PhonePilot ready. Type blaster in Termux, then long-press 🎙 to speak."
         )
     }
 

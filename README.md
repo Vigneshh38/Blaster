@@ -51,7 +51,8 @@ You: "Message Amma on WhatsApp I'll be late"
 | `termux-bridge/bridge.mjs` | Termux | Waits for commands, runs `claude -p`, sends back the answer, stops Claude when you press ■ |
 | `termux-bridge/blaster-mcp.mjs` | Termux | MCP server: Claude's phone tools → the app |
 | `termux-bridge/system-prompt.md` | Termux | Instructions Claude follows (edit this to change its behaviour) |
-| `termux-bridge/setup.sh` | Termux | One-time setup, creates the `blaster-bridge` command |
+| `termux-bridge/install.sh` | Termux | One-paste installer: Ubuntu + Claude Code + bridge + the `blaster` command |
+| `termux-bridge/setup.sh` | Ubuntu | Installs the bridge packages, creates `blaster-bridge` (used by install.sh) |
 
 ## Setup (one time)
 
@@ -59,33 +60,22 @@ You: "Message Amma on WhatsApp I'll be late"
 1. Install the APK (GitHub Actions builds it: *Actions → Build APK → PhonePilot-apk*), or build it in Android Studio.
 2. Open PhonePilot → **1. Give permissions** → **2. Allow restricted settings** → **3. Turn on PhonePilot in Accessibility**.
 
-**B. Termux + Claude Code**
+**B. Termux + Claude Code (one paste)**
 1. Install **Termux from F-Droid** (the Play Store version is old).
-2. In Termux:
+2. Open Termux, paste this one line, press Enter, and wait ~10 minutes:
    ```bash
-   pkg update && pkg install proot-distro
-   proot-distro install ubuntu
-   proot-distro login ubuntu
+   curl -fsSL https://raw.githubusercontent.com/Vigneshh38/Blaster/claude-brain/termux-bridge/install.sh -o i.sh && bash i.sh
    ```
-3. Inside Ubuntu:
-   ```bash
-   apt update && apt install -y nodejs npm git
-   npm install -g @anthropic-ai/claude-code
-   claude            # log in with your Claude account once, then type /exit
-   git clone https://github.com/Vigneshh38/Blaster
-   bash Blaster/termux-bridge/setup.sh
-   ```
-4. In the PhonePilot app tap **4. Connect Claude: copy the Termux setup command**, paste it in Ubuntu, press Enter.
-5. Start the bridge: `blaster-bridge`. The app's status should show **Claude: ✅ Connected**.
+   It installs Ubuntu, Claude Code (native build), Node.js, this bridge, and a `blaster` command.
+3. In the PhonePilot app tap **4. Connect Claude**, paste it in Termux, press Enter.
+4. Type `blaster`. The first time it shows a link: log in to your Claude account and paste the code back.
+   The app should now show **Claude: ✅ Connected**.
 
-Next time, from plain Termux, one line starts everything:
-```bash
-termux-wake-lock; proot-distro login ubuntu -- blaster-bridge
-```
+Every day after that: open Termux and type `blaster`.
 
 **Keep it running in the background (OnePlus closes apps aggressively)**
 - Settings → Apps → Termux → Battery → **Unrestricted**.
-- `termux-wake-lock` (above) keeps the processor awake while the bridge runs.
+- The `blaster` command runs `termux-wake-lock`, which keeps the processor awake while the bridge runs.
 
 ## Options (set before `blaster-bridge`)
 
@@ -94,7 +84,7 @@ termux-wake-lock; proot-distro login ubuntu -- blaster-bridge
 | `BLASTER_MODEL` | `sonnet` | Which Claude model. `sonnet` is fast; `opus` is smarter but slower. Empty = Claude Code's default |
 | `BLASTER_SCREENSHOTS` | `always` | `always` = screenshot after each action (most accurate). `auto` = only when Claude asks (faster, uses less data) |
 
-Example: `BLASTER_MODEL=opus BLASTER_SCREENSHOTS=auto blaster-bridge`
+Example (inside Ubuntu): `BLASTER_MODEL=opus BLASTER_SCREENSHOTS=auto blaster-bridge`
 
 ## Example, step by step: "Open YouTube and search lo-fi music"
 1. You long-press the 🎙 bubble and say the command. Speech-to-text turns it into text.

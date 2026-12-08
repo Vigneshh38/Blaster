@@ -7,14 +7,15 @@
 //   Blaster app  <--(POST /tool)--------  blaster-mcp.mjs  <---------+
 //   Blaster app  <--(POST /done)--  bridge   (final answer)
 import { spawn } from "node:child_process";
-import { readFileSync, mkdirSync } from "node:fs";
+import { readFileSync, mkdirSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { api, readToken, BLASTER_URL } from "./common.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const CLAUDE = process.env.BLASTER_CLAUDE_BIN || "claude";
+const LOCAL_CLAUDE = join(homedir(), ".local", "bin", "claude");
+const CLAUDE = process.env.BLASTER_CLAUDE_BIN || (existsSync(LOCAL_CLAUDE) ? LOCAL_CLAUDE : "claude");
 const MODEL = process.env.BLASTER_MODEL || "sonnet"; // sonnet = fast; set BLASTER_MODEL=opus for hardest tasks
 const JOB_TIMEOUT_MS = 14 * 60_000;
 const WORK_DIR = join(homedir(), ".blaster", "work"); // empty folder, so Claude has no files to wander into
@@ -119,7 +120,7 @@ function runClaude(job, args, isCancelled) {
     };
     child.on("error", (e) => {
       finish("", e.code === "ENOENT"
-        ? "Claude Code is not installed here. Run: npm install -g @anthropic-ai/claude-code"
+        ? "Claude Code is not installed here. Run: curl -fsSL https://claude.ai/install.sh | bash"
         : e.message);
     });
     child.on("close", (code) => {

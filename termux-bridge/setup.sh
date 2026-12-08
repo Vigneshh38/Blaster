@@ -15,9 +15,10 @@ if [ "$NODE_MAJOR" -lt 18 ]; then
   echo "Node.js $NODE_MAJOR is too old (need 18 or newer)."; exit 1
 fi
 
+export PATH="$HOME/.local/bin:$PATH"
 if ! command -v claude >/dev/null 2>&1; then
   echo "Installing Claude Code…"
-  npm install -g @anthropic-ai/claude-code
+  curl -fsSL https://claude.ai/install.sh | bash   # native build: does not need a new Node.js
 fi
 
 echo "Installing bridge packages…"
@@ -30,10 +31,12 @@ BIN=/usr/local/bin
 [ -w "$BIN" ] || { BIN="$HOME/.local/bin"; mkdir -p "$BIN"; }
 cat > "$BIN/blaster-bridge" <<EOF
 #!/usr/bin/env bash
+export PATH="\$HOME/.local/bin:\$PATH"
 exec node "$HERE/bridge.mjs" "\$@"
 EOF
 chmod +x "$BIN/blaster-bridge"
 
+[ "$1" = "--quiet" ] && { echo "✓ Bridge installed"; exit 0; }
 echo
 echo "✓ Done. Next steps:"
 if [ ! -s "$HOME/.blaster/token" ]; then

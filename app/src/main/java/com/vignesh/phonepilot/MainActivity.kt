@@ -158,7 +158,7 @@ class MainActivity : Activity() {
             svc == null -> "– Turn on Accessibility first"
             svc.bridge.lastError != null -> "❌ ${svc.bridge.lastError}"
             svc.bridge.isConnected -> "✅ Connected (Termux bridge running)"
-            else -> "❌ Not connected. In Termux run:  blaster-bridge"
+            else -> "❌ Not connected. In Termux type:  blaster"
         }
         val plusKey = if (Prefs.prefs(this).getInt("plus_key", -1) != -1) "✅ Linked" else "– Not linked"
         val speech = if (svc?.voice?.hasRecognizer() == true) "✅ Available" else "–"
@@ -187,13 +187,12 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Connect Claude (one-time setup)")
             .setMessage(
-                "Claude Code runs in Termux and controls the phone through Blaster.\n\n" +
-                "1) Install Termux from F-Droid (not the Play Store).\n\n" +
-                "2) In Termux:\n   pkg update && pkg install proot-distro git\n   proot-distro install ubuntu\n   proot-distro login ubuntu\n\n" +
-                "3) Inside Ubuntu:\n   apt update && apt install -y nodejs npm git\n   npm install -g @anthropic-ai/claude-code\n   claude   (log in once, then type /exit)\n\n" +
-                "4) Get the bridge:\n   git clone https://github.com/Vigneshh38/Blaster\n   bash Blaster/termux-bridge/setup.sh\n\n" +
-                "5) Tap \"Connect Claude: copy the Termux setup command\" here, paste it in Ubuntu, press Enter.\n\n" +
-                "6) Start it:  blaster-bridge\n   Keep Termux open in the background. Set Termux battery to \"Unrestricted\"."
+                "1) Install Termux from F-Droid.\n\n" +
+                "2) Open Termux, paste this ONE line, press Enter, wait ~10 min:\n\n" +
+                "curl -fsSL https://raw.githubusercontent.com/Vigneshh38/Blaster/claude-brain/termux-bridge/install.sh -o i.sh && bash i.sh\n\n" +
+                "3) Tap \"4. Connect Claude\" here, paste it in Termux, press Enter.\n\n" +
+                "4) Type:  blaster\n   First time it shows a link: log in to Claude, paste the code back.\n\n" +
+                "Every day after that: open Termux and type  blaster"
             )
             .setPositiveButton("OK", null)
             .show()
