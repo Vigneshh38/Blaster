@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Runs INSIDE Ubuntu (install.sh calls it). Installs Node.js, Claude Code and the bridge,
+# and writes /root/.blaster/start.sh, which the Termux 'blaster' command runs.
+set -e
+BRANCH="${1:-claude-brain}"
+export DEBIAN_FRONTEND=noninteractive
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+
+echo "-- Node.js"
+command -v node >/dev/null 2>&1 || apt-get install -y nodejs
+# Newer Node.js (e.g. from NodeSource) already includes npm and clashes with Ubuntu's npm package.
+command -v npm >/dev/null 2>&1 || apt-get install -y npm
+
+echo "-- Claude Code"
+command -v claude >/dev/null 2>&1 || curl -fsSL https://claude.ai/install.sh | bash   # native build, no Node needed
+
+echo "-- Bridge code"
+if [ -d "$HOME/Blaster/.git" ]; then
+  git -C "$HOME/Blaster" fetch -q origin "$BRANCH"
+  git -C "$HOME/Blaster" checkout -q -B "$BRANCH" "origin/$BRANCH"
+else
+  git clone -q -b "$BRANCH" https://github.com/Vigneshh38/Blaster "$HOME/Blaster"
+fi
+bash "$HOME/Blaster/termux-bridge/setup.sh" --quiet
+
+mkdir -p "$HOME/.blaster"
+cat > "$HOME/.blaster/start.sh" <<'EOF'
+#!/usr/bin/env bash
+# Called by the Termux 'blaster' command. $1 = token copied from the PhonePilot app.
+export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+if [ -n "$1" ]; then
+  mkdir -p "$HOME/.blaster" && printf '%s\n' "$1" > "$HOME/.blaster/token" && chmod 600 "$HOME/.blaster/token"
+fi
+if [ ! -s "$HOME/.blaster/token" ]; then
+  echo "No token yet. In the PhonePilot app tap '4. Connect Claude', paste it in Termux, press Enter, then type: blaster"
+  exit 1
+fi
+if ! claude auth status >/dev/null 2>&1; then
+  echo
+  echo "First time only: log in to your Claude account."
+  echo "A link will appear. Open it, log in, copy the code, paste it here and press Enter."
+  echo
+  claude auth login || exit 1
+fi
+exec blaster-bridge
+EOF
+chmod +x "$HOME/.blaster/start.sh"
+rm -f /root/blaster-inside.sh
+echo "-- Inside Ubuntu: done ✓"
