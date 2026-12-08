@@ -1,0 +1,11 @@
+{
+  "name": "blaster-bridge",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Lets Claude Code (running in Termux) control the phone through the Blaster / PhonePilot app.",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  }
+}

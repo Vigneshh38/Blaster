@@ -28,6 +28,8 @@ class AgentService : AccessibilityService() {
         private set
     lateinit var voice: Voice
         private set
+    /** Link to Claude Code running in Termux. */
+    val bridge by lazy { Bridge(this) }
     @Volatile var lastEventAt = 0L
         private set
     private var job: Job? = null
@@ -40,17 +42,11 @@ class AgentService : AccessibilityService() {
         overlay = Overlay(this)
         voice = Voice(this)
         overlay.show()
-        // Load the model in the background so the first command is fast.
-        if (ModelManager.isReady(this)) {
-            scope.launch {
-                overlay.status("Loading Gemma 4 brain…")
-                runCatching { Brain.ensureLoaded(this@AgentService) }
-                    .onSuccess { overlay.status("Ready (${Brain.backendName}). Long-press 🎙 to speak.") }
-                    .onFailure { overlay.status("Model failed to load: ${it.message}") }
-            }
-        } else {
-            overlay.status("PhonePilot: open the app and download the model first.")
-        }
+        bridge.start()
+        overlay.status(
+            bridge.lastError?.let { "PhonePilot: $it" }
+                ?: "PhonePilot ready. Start blaster-bridge in Termux, then long-press 🎙 to speak."
+        )
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -75,12 +71,12 @@ class AgentService : AccessibilityService() {
         if (learnKey) {
             if (event.action == android.view.KeyEvent.ACTION_UP) {
                 learnKey = false
-                ModelManager.prefs(this).edit().putInt("plus_key", code).apply()
+                Prefs.prefs(this).edit().putInt("plus_key", code).apply()
                 android.widget.Toast.makeText(this, "Plus Key linked to PhonePilot ✓", android.widget.Toast.LENGTH_LONG).show()
             }
             return true
         }
-        val saved = ModelManager.prefs(this).getInt("plus_key", -1)
+        val saved = Prefs.prefs(this).getInt("plus_key", -1)
         if (saved != -1 && code == saved) {
             if (event.action == android.view.KeyEvent.ACTION_UP) openAssistant()
             return true
@@ -100,16 +96,16 @@ class AgentService : AccessibilityService() {
     override fun onDestroy() {
         instance = null
         job?.cancel()
+        runCatching { bridge.stop() }
         runCatching { overlay.hide() }
         runCatching { voice.shutdown() }
         scope.cancel()
         super.onDestroy()
     }
 
-    fun runCommand(text: String?, audio: ByteArray? = null) {
+    fun runCommand(text: String) {
         if (isRunning) { overlay.status("Busy. Tap ■ to stop the current task."); return }
-        if (!ModelManager.isReady(this)) { overlay.status("Model not downloaded. Open PhonePilot app."); return }
-        job = scope.launch { Agent(this@AgentService).run(text, audio) }
+        job = scope.launch { Agent(this@AgentService).run(text) }
     }
 
     fun stopCommand() {
@@ -129,7 +125,7 @@ class AgentService : AccessibilityService() {
 
     /** Keeps the last 30 commands so the app screen can show them. */
     fun addHistory(command: String, result: String) {
-        val p = ModelManager.prefs(this)
+        val p = Prefs.prefs(this)
         val arr = runCatching { JSONArray(p.getString("history", "[]")) }.getOrElse { JSONArray() }
         arr.put(JSONObject().put("c", command).put("r", result).put("t", System.currentTimeMillis()))
         while (arr.length() > 30) arr.remove(0)

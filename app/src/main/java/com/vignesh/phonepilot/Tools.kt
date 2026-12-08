@@ -1,17 +1,10 @@
 package com.vignesh.phonepilot
 
-import com.google.ai.edge.litertlm.OpenApiTool
 import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A tool description the model reads. We run the tool ourselves (manual tool calling). */
-class SchemaTool(private val json: String) : OpenApiTool {
-    override fun getToolDescriptionJsonString(): String = json
-    override fun execute(paramsJsonString: String): String = "{}" // not used: we execute tools in Tools.execute()
-}
-
-/** Result of one tool call, sent back to the model. */
+/** Result of one tool call, sent back to Claude. */
 class Outcome(val ok: Boolean, val result: String, val screen: String? = null, val image: ByteArray? = null) {
     fun json(): String = JSONObject().apply {
         put("ok", ok)
@@ -23,7 +16,7 @@ class Outcome(val ok: Boolean, val result: String, val screen: String? = null, v
 
 private class P(val name: String, val type: String, val desc: String, val required: Boolean = true, val options: List<String>? = null)
 
-/** All tools the model can use, plus the code that runs them. */
+/** All tools Claude can use, plus the code that runs them. */
 class Tools(private val svc: AgentService) {
 
     private val phone = PhoneActions(svc)
@@ -74,7 +67,7 @@ class Tools(private val svc: AgentService) {
         spec("send_sms", "Send a normal SMS text message.",
             P("name_or_number", "string", "Contact name or number"),
             P("message", "string", "The exact message text")),
-        spec("whatsapp_message", "Open a WhatsApp chat with the message typed. After this, tap the Send button.",
+        spec("whatsapp_message", "Send a WhatsApp message: opens the chat, types the message and presses Send itself. Check ok in the result.",
             P("name_or_number", "string", "Contact name or number"),
             P("message", "string", "The exact message text")),
         spec("flashlight", "Turn the flashlight on or off.",
@@ -115,7 +108,7 @@ class Tools(private val svc: AgentService) {
     }
 
     private suspend fun guard(what: String): Boolean {
-        if (!ModelManager.askBeforeSensitive(svc)) return true
+        if (!Prefs.askBeforeSensitive(svc)) return true
         if (!sensitive.containsMatchIn(what) && !what.startsWith("Call ") && !what.startsWith("Send SMS")) return true
         return svc.overlay.confirm(what)
     }
@@ -134,7 +127,7 @@ class Tools(private val svc: AgentService) {
 
             "tap" -> {
                 val el = element(a) ?: return Outcome(false, "Element id not found on the current screen. Use an id from the newest screen.", freshScreen())
-                if (!guard("Tap \"${el.label}\"")) return Outcome(false, "The user said NO to this action. Do not do it. Call finish.")
+                if (!guard("Tap \"${el.label}\"")) return Outcome(false, "The user said NO to this action. Do not do it. Stop and tell the user.")
                 afterAction(UiActions.tap(svc, el), "Tapped [${a.optInt("element_id")}] \"${el.label}\".")
             }
 
@@ -188,7 +181,7 @@ class Tools(private val svc: AgentService) {
             "phone_call" -> {
                 val (c, err) = phone.resolveContact(a.optString("name_or_number"))
                 if (c == null) Outcome(false, err!!)
-                else if (!guard("Call ${c.name} (${c.number})")) Outcome(false, "The user said NO. Do not call. Call finish.")
+                else if (!guard("Call ${c.name} (${c.number})")) Outcome(false, "The user said NO. Do not call. Stop and tell the user.")
                 else {
                     phone.call(c)
                     // Verify the call really started (it may be waiting for a SIM choice on screen).
@@ -207,7 +200,7 @@ class Tools(private val svc: AgentService) {
                 val (c, err) = phone.resolveContact(a.optString("name_or_number"))
                 val msg = a.optString("message")
                 if (c == null) Outcome(false, err!!)
-                else if (!guard("Send SMS to ${c.name}: \"$msg\"")) Outcome(false, "The user said NO. Do not send. Call finish.")
+                else if (!guard("Send SMS to ${c.name}: \"$msg\"")) Outcome(false, "The user said NO. Do not send. Stop and tell the user.")
                 else Outcome(true, phone.sendSms(c, msg))
             }
 
@@ -216,7 +209,7 @@ class Tools(private val svc: AgentService) {
                 val msg = a.optString("message").trim().trim('"', '\'')
                 if (c == null) return Outcome(false, err!!)
                 if (msg.isEmpty()) return Outcome(false, "No message text. Ask the user what to send.")
-                if (!guard("Send WhatsApp to ${c.name}: \"$msg\"")) return Outcome(false, "The user said NO. Do not send. Call finish.")
+                if (!guard("Send WhatsApp to ${c.name}: \"$msg\"")) return Outcome(false, "The user said NO. Do not send. Stop and tell the user.")
                 phone.whatsappMessage(c, msg)
                 // Press WhatsApp's Send button ourselves, then check the text box is empty (= sent).
                 val isSend: (android.view.accessibility.AccessibilityNodeInfo) -> Boolean = { n ->
@@ -243,7 +236,7 @@ class Tools(private val svc: AgentService) {
 
             "ask_user" -> {
                 val answer = svc.overlay.ask(a.optString("question"))
-                if (answer.isNullOrBlank()) Outcome(false, "The user did not answer. Call finish and say what you need.")
+                if (answer.isNullOrBlank()) Outcome(false, "The user did not answer. Stop and tell the user what you need.")
                 else Outcome(true, "User answered: \"$answer\"")
             }
 

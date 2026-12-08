@@ -13,9 +13,8 @@ android {
         applicationId = "com.vignesh.phonepilot"
         minSdk = 31          // Android 12+ (needed for on-device speech + screenshots)
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
-        ndk { abiFilters += "arm64-v8a" }   // OnePlus 15 is 64-bit ARM
+        versionCode = 2
+        versionName = "2.0-claude"
     }
 
     buildTypes {
@@ -29,10 +28,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
-    packaging {
-        jniLibs { useLegacyPackaging = true }
-    }
 }
 
 kotlin {
@@ -40,7 +35,5 @@ kotlin {
 }
 
 dependencies {
-    // Google's on-device LLM runtime (runs Gemma 4 on the phone's GPU)
-    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }

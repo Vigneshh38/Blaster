@@ -20,12 +20,9 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
-/** Setup screen: download the model, give permissions, turn on the service, test commands. */
+/** Setup screen: permissions, turn on the service, connect Claude (Termux), test commands. */
 class MainActivity : Activity() {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -33,7 +30,6 @@ class MainActivity : Activity() {
     private lateinit var historyText: TextView
     private lateinit var lastLogText: TextView
     private lateinit var commandBox: EditText
-    private val pickModel = 42
 
     private val permissions = arrayOf(
         Manifest.permission.RECORD_AUDIO,
@@ -71,7 +67,7 @@ class MainActivity : Activity() {
 
         root.addView(title("PhonePilot", 26f))
         root.addView(TextView(this).apply {
-            text = "Offline AI that controls your phone. Brain: Gemma 4 E4B (runs on this phone's GPU)."
+            text = "Claude controls your phone. Brain: Claude Code running in Termux on this phone. Hands: Blaster."
             setTextColor(0xFFB0BEC5.toInt())
         })
 
@@ -83,31 +79,21 @@ class MainActivity : Activity() {
         root.addView(statusText)
 
         root.addView(title("Setup (do these once, in order)", 17f))
-        root.addView(Switch(this).apply {
-            text = "Smart mode (Gemma 4 E4B: more accurate but 2-3x slower). OFF = Fast mode (Gemma 4 E2B)."
-            setTextColor(Color.WHITE)
-            isChecked = ModelManager.choice(this@MainActivity) == ModelManager.Choice.SMART
-            setOnCheckedChangeListener { _, v ->
-                ModelManager.setChoice(this@MainActivity, if (v) ModelManager.Choice.SMART else ModelManager.Choice.FAST)
-                toast(if (ModelManager.isReady(this@MainActivity)) "Switched. The new brain loads on the next command."
-                      else "Now tap Download for this brain.")
-            }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }
-        })
-        root.addView(btn("1. Download the brain (Wi-Fi, one-time)") {
-            ModelManager.startDownload(this); toast("Download started. Check the notification.")
-        })
-        root.addView(btn("   …or pick a model file I already downloaded") {
-            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), pickModel)
-        })
-        root.addView(btn("2. Give permissions (mic, calls, SMS, contacts)") { requestPermissions(permissions, 1) })
-        root.addView(btn("3. Allow restricted settings (needed once on Android 13+)") {
+        root.addView(btn("1. Give permissions (mic, calls, SMS, contacts)") { requestPermissions(permissions, 1) })
+        root.addView(btn("2. Allow restricted settings (needed once on Android 13+)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             toast("Tap ⋮ (top right) → Allow restricted settings")
         })
-        root.addView(btn("4. Turn on PhonePilot in Accessibility") {
+        root.addView(btn("3. Turn on PhonePilot in Accessibility") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             toast("Installed apps → PhonePilot → turn ON")
+        })
+
+        root.addView(btn("4. Connect Claude: copy the Termux setup command") { copySetupCommand() })
+        root.addView(btn("   How to set up Termux + Claude Code (read once)") { termuxHelp() })
+        root.addView(btn("   Make a new secret token (if you shared it by mistake)") {
+            Bridge.resetToken(this)
+            toast("New token made. Copy the setup command again and run it in Termux.")
         })
 
         root.addView(btn("5. Link the Plus Key (tap, then press the Plus Key)") {
@@ -125,8 +111,8 @@ class MainActivity : Activity() {
         root.addView(Switch(this).apply {
             text = "Ask me before sending, paying, deleting or calling"
             setTextColor(Color.WHITE)
-            isChecked = ModelManager.askBeforeSensitive(this@MainActivity)
-            setOnCheckedChangeListener { _, v -> ModelManager.setAskBeforeSensitive(this@MainActivity, v) }
+            isChecked = Prefs.askBeforeSensitive(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> Prefs.setAskBeforeSensitive(this@MainActivity, v) }
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
         })
 
@@ -143,7 +129,6 @@ class MainActivity : Activity() {
             moveTaskToBack(true)
             handler.postDelayed({ svc.runCommand(cmd) }, 700)
         })
-        root.addView(btn("🎙 Speak to Gemma directly (it listens to your voice itself)") { speakToGemma() })
 
         root.addView(TextView(this).apply {
             text = "Anywhere on the phone: long-press the blue 🎙 bubble and speak, or tap it to type. " +
@@ -165,23 +150,22 @@ class MainActivity : Activity() {
     override fun onPause() { super.onPause(); handler.removeCallbacks(refresher) }
 
     private fun refresh() {
-        val model = ModelManager.copyProgress
-            ?: ModelManager.downloadState(this)
-            ?: if (ModelManager.isReady(this)) "✅ Ready" else "❌ Not downloaded"
-        val service = if (AgentService.instance != null) "✅ On" else "❌ Off"
+        val svc = AgentService.instance
+        val service = if (svc != null) "✅ On" else "❌ Off"
         val missing = permissions.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         val perms = if (missing.isEmpty()) "✅ All given" else "❌ Missing ${missing.size}"
-        val brain = when {
-            Brain.engine != null -> "✅ Loaded on ${Brain.backendName}"
-            Brain.lastError != null -> "❌ ${Brain.lastError}"
-            else -> "⏳ Loads when service starts"
+        val claude = when {
+            svc == null -> "– Turn on Accessibility first"
+            svc.bridge.lastError != null -> "❌ ${svc.bridge.lastError}"
+            svc.bridge.isConnected -> "✅ Connected (Termux bridge running)"
+            else -> "❌ Not connected. In Termux run:  blaster-bridge"
         }
-        val plusKey = if (ModelManager.prefs(this).getInt("plus_key", -1) != -1) "✅ Linked" else "– Not linked"
-        val speech = if (AgentService.instance?.voice?.hasRecognizer() == true) "✅ Available" else "–"
-        statusText.text = "Mode: ${ModelManager.choice(this).label}\nModel file: $model\nAccessibility: $service\nPermissions: $perms\nBrain: $brain\nOffline speech: $speech\nPlus Key: $plusKey"
+        val plusKey = if (Prefs.prefs(this).getInt("plus_key", -1) != -1) "✅ Linked" else "– Not linked"
+        val speech = if (svc?.voice?.hasRecognizer() == true) "✅ Available" else "–"
+        statusText.text = "Accessibility: $service\nPermissions: $perms\nClaude: $claude\nSpeech: $speech\nPlus Key: $plusKey"
 
-        lastLogText.text = ModelManager.prefs(this).getString("last_log", "No runs yet.")
-        val arr = runCatching { JSONArray(ModelManager.prefs(this).getString("history", "[]")) }.getOrElse { JSONArray() }
+        lastLogText.text = Prefs.prefs(this).getString("last_log", "No runs yet.")
+        val arr = runCatching { JSONArray(Prefs.prefs(this).getString("history", "[]")) }.getOrElse { JSONArray() }
         historyText.text = if (arr.length() == 0) "None yet." else buildString {
             for (i in arr.length() - 1 downTo maxOf(0, arr.length() - 8)) {
                 val o = arr.getJSONObject(i)
@@ -190,33 +174,29 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun speakToGemma() {
-        val svc = AgentService.instance ?: return toast("Turn on PhonePilot in Accessibility first.")
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2); return
-        }
-        toast("Listening… speak now")
-        AppScope.launch {
-            val wav = WavRecorder.record(this@MainActivity)
-            withContext(Dispatchers.Main) {
-                if (wav == null) { toast("I didn't hear anything."); return@withContext }
-                moveTaskToBack(true)
-                handler.postDelayed({ svc.runCommand(null, wav) }, 700)
-            }
-        }
+    /** The one line to paste in Termux (inside Ubuntu). It saves the secret token for the bridge. */
+    private fun copySetupCommand() {
+        val token = Bridge.token(this)
+        val cmd = "mkdir -p ~/.blaster && echo $token > ~/.blaster/token && chmod 600 ~/.blaster/token && echo Blaster token saved"
+        val cm = getSystemService(android.content.ClipboardManager::class.java)
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Blaster setup", cmd))
+        toast("Copied. Paste it in Termux (inside Ubuntu) and press Enter.")
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        val uri = data?.data ?: return
-        if (requestCode == pickModel && resultCode == RESULT_OK) {
-            toast("Copying model… keep the app open")
-            AppScope.launch {
-                val ok = runCatching { ModelManager.copyFrom(applicationContext, uri) }.isSuccess
-                withContext(Dispatchers.Main) { toast(if (ok) "Model copied ✅" else "Copy failed") }
-            }
-        }
+    private fun termuxHelp() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Connect Claude (one-time setup)")
+            .setMessage(
+                "Claude Code runs in Termux and controls the phone through Blaster.\n\n" +
+                "1) Install Termux from F-Droid (not the Play Store).\n\n" +
+                "2) In Termux:\n   pkg update && pkg install proot-distro git\n   proot-distro install ubuntu\n   proot-distro login ubuntu\n\n" +
+                "3) Inside Ubuntu:\n   apt update && apt install -y nodejs npm git\n   npm install -g @anthropic-ai/claude-code\n   claude   (log in once, then type /exit)\n\n" +
+                "4) Get the bridge:\n   git clone https://github.com/Vigneshh38/Blaster\n   bash Blaster/termux-bridge/setup.sh\n\n" +
+                "5) Tap \"Connect Claude: copy the Termux setup command\" here, paste it in Ubuntu, press Enter.\n\n" +
+                "6) Start it:  blaster-bridge\n   Keep Termux open in the background. Set Termux battery to \"Unrestricted\"."
+            )
+            .setPositiveButton("OK", null)
+            .show()
     }
 
     private fun plusKeyHelp() {

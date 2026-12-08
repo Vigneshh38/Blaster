@@ -1,6 +1,7 @@
-# PhonePilot — offline AI that controls your phone
+# PhonePilot (Blaster) — Claude controls your phone
 
-You speak or type a command. PhonePilot reads your screen, decides what to do, and taps, types and scrolls for you. Everything runs **on the phone, with no internet** (only the first model download needs Wi-Fi).
+You speak or type a command. **Claude** reads your screen, decides what to do, and PhonePilot taps, types and scrolls for you.
+Claude runs as **Claude Code in Termux on the same phone**, so your laptop can stay off. It needs internet (Claude runs on Anthropic's servers).
 
 ## How it works
 
@@ -8,64 +9,110 @@ You speak or type a command. PhonePilot reads your screen, decides what to do, a
 You: "Message Amma on WhatsApp I'll be late"
         │
         ▼
- Ears ── on-device speech-to-text (or Gemma listens to the audio itself)
+ Ears ── on-device speech-to-text (or you type)
         │
         ▼
- Brain ── Gemma 4 E4B model, running on the phone's GPU
-        │   reads the screen as a numbered list:  [7] Button "Send" (tap)
+ PhonePilot app ── simple commands (alarm, flashlight, volume…) are done instantly, no AI
+        │          everything else is handed to Claude through a local link (127.0.0.1:8765)
+        ▼
+ Brain ── Claude Code in Termux (blaster-bridge runs:  claude -p "<command>")
+        │   reads the screen as a numbered list + a screenshot:  [7] Button "Send" (tap)
         │   picks ONE tool:  tap(element_id = 7)
         ▼
- Hands ── Accessibility Service taps / types / scrolls
+ Hands ── PhonePilot's Accessibility Service taps / types / scrolls
         │
         ▼
- Checks the new screen → next step → … → finish → speaks the result
+ Sends back the new screen → next step → … → Claude's final sentence is spoken to you
 ```
 
 **Words used here**
-- **Model** – the AI "brain" file (3.7 GB) that understands your sentence.
-- **Tool / function calling** – the model does not type free text; it picks from a fixed list of actions (tap, open_app, set_alarm…). This keeps it exact.
-- **Accessibility Service** – an Android feature that lets an app read the screen and press buttons for you (screen readers for blind users use it).
-- **GPU** – the graphics chip. It runs the model ~5× faster than the normal processor (CPU).
+- **Claude Code** – Anthropic's AI agent that runs in a terminal. "Headless" (`claude -p`) means it runs one command and prints the answer, with no chat window.
+- **Termux** – an Android app that gives you a Linux terminal. We run Ubuntu inside it with **proot-distro** (no root needed).
+- **MCP server** – a small program that gives Claude extra tools. `blaster-mcp.mjs` gives Claude the phone's actions (tap, type_text, open_app…).
+- **Bridge** – `bridge.mjs`. It waits for your commands from the app, starts Claude for each one, and sends the answer back.
+- **Accessibility Service** – an Android feature that lets an app read the screen and press buttons (screen readers for blind users use it).
+- **Token** – a secret password shared by the app and the bridge, so no other app on your phone can control it.
 
-## Why Gemma 4 E4B (the "best model" for your phone)
+## Parts
 
-| Model | Fits on a phone? | Sees screen | Hears voice | Tool calling |
-|---|---|---|---|---|
-| **Gemma 4 E4B** ✅ chosen | Yes (~1 GB GPU memory) | Yes | Yes | Yes, built-in |
-| Gemma 4 E2B | Yes (faster, less smart) | Yes | Yes | Yes |
-| Gemma 4 12B / 26B | No – needs a laptop GPU | – | – | – |
+| Part | Where | What it does |
+|---|---|---|
+| `Bridge.kt` | app | Tiny local web server on 127.0.0.1:8765 (token protected): gives commands to the bridge, runs Claude's tool calls |
+| `Agent.kt` | app | Runs a command: instant path for simple commands, otherwise sends it to Claude and speaks the answer |
+| `Tools.kt` | app | The 24 actions Claude can use, and the code that runs them |
+| `ScreenReader.kt` | app | Turns the screen into a numbered list |
+| `UiActions.kt` | app | Tap, type, scroll, swipe, keys, screenshot |
+| `PhoneActions.kt` | app | Direct actions: apps, alarm, timer, call, SMS, WhatsApp, flashlight, volume, settings, maps |
+| `FastCommands.kt` | app | Instant offline commands (no Claude needed) |
+| `Overlay.kt` | app | Floating 🎙 bubble, status line, Yes/No panel |
+| `Voice.kt` | app | Speech-to-text and text-to-speech |
+| `AgentService.kt` | app | The Accessibility Service that ties it together and starts the bridge server |
+| `MainActivity.kt` | app | Setup screen |
+| `termux-bridge/bridge.mjs` | Termux | Waits for commands, runs `claude -p`, sends back the answer, stops Claude when you press ■ |
+| `termux-bridge/blaster-mcp.mjs` | Termux | MCP server: Claude's phone tools → the app |
+| `termux-bridge/system-prompt.md` | Termux | Instructions Claude follows (edit this to change its behaviour) |
+| `termux-bridge/setup.sh` | Termux | One-time setup, creates the `blaster-bridge` command |
 
-E4B is the most accurate model Google ships for Android phones today, and it supports tool calling with **constrained decoding** (the runtime forces the model's output into a valid tool call, so it can't produce broken commands).
+## Setup (one time)
 
-Extra precision features in the code:
-- Low "temperature" (0.2) → the model picks the most likely answer instead of being creative.
-- Short private "thinking" before each action.
-- One action at a time, then it checks the new screen.
-- Direct tools (alarm, call, SMS, WhatsApp, flashlight, volume, settings…) instead of tapping when possible.
-- Asks you when a name matches two contacts, and asks **Yes/No before sending, paying, deleting or calling** (switch in the app).
+**A. The app**
+1. Install the APK (GitHub Actions builds it: *Actions → Build APK → PhonePilot-apk*), or build it in Android Studio.
+2. Open PhonePilot → **1. Give permissions** → **2. Allow restricted settings** → **3. Turn on PhonePilot in Accessibility**.
 
-## Build it (Android Studio)
+**B. Termux + Claude Code**
+1. Install **Termux from F-Droid** (the Play Store version is old).
+2. In Termux:
+   ```bash
+   pkg update && pkg install proot-distro
+   proot-distro install ubuntu
+   proot-distro login ubuntu
+   ```
+3. Inside Ubuntu:
+   ```bash
+   apt update && apt install -y nodejs npm git
+   npm install -g @anthropic-ai/claude-code
+   claude            # log in with your Claude account once, then type /exit
+   git clone https://github.com/Vigneshh38/Blaster
+   bash Blaster/termux-bridge/setup.sh
+   ```
+4. In the PhonePilot app tap **4. Connect Claude: copy the Termux setup command**, paste it in Ubuntu, press Enter.
+5. Start the bridge: `blaster-bridge`. The app's status should show **Claude: ✅ Connected**.
 
-1. Install **Android Studio** (latest) on your laptop.
-2. **File → Open** → select this `PhonePilot` folder. Wait for "Gradle sync" to finish (it downloads libraries; needs internet once).
-   - If it offers to upgrade the Android Gradle Plugin, click **Upgrade**.
-3. On the OnePlus 15: **Settings → About device → tap "Build number" 7 times** → go back → **Developer options → USB debugging ON**.
-4. Connect the phone with a USB cable, pick it at the top of Android Studio, press **Run ▶**.
+Next time, from plain Termux, one line starts everything:
+```bash
+termux-wake-lock; proot-distro login ubuntu -- blaster-bridge
+```
 
-If the build shows `No parameter with name 'maxNumTokens'`, delete that one line in `Brain.kt` and run again.
+**Keep it running in the background (OnePlus closes apps aggressively)**
+- Settings → Apps → Termux → Battery → **Unrestricted**.
+- `termux-wake-lock` (above) keeps the processor awake while the bridge runs.
 
-## First-time setup on the phone (in the PhonePilot app)
+## Options (set before `blaster-bridge`)
 
-1. **Download the brain** (3.7 GB, use Wi-Fi). Or download `gemma-4-E4B-it.litertlm` from [Hugging Face](https://huggingface.co/litert-community/gemma-4-E4B-it-litert-lm) on your laptop, copy it to the phone, and use "pick a model file".
-2. **Give permissions** (mic, calls, SMS, contacts).
-3. **Allow restricted settings**: Android blocks accessibility for apps not from the Play Store. App info → ⋮ (top right) → *Allow restricted settings*.
-4. **Turn on PhonePilot** in Settings → Accessibility → Installed apps.
-5. For fully offline voice: Settings → search **"On-device speech recognition"** (Google app) → download **English (India)**.
+| Setting | Default | Meaning |
+|---|---|---|
+| `BLASTER_MODEL` | `sonnet` | Which Claude model. `sonnet` is fast; `opus` is smarter but slower. Empty = Claude Code's default |
+| `BLASTER_SCREENSHOTS` | `always` | `always` = screenshot after each action (most accurate). `auto` = only when Claude asks (faster, uses less data) |
 
-Now a blue 🎙 bubble floats over every app:
-- **Long-press** it → speak a command
-- **Tap** it → type a command
-- While working it turns **red ■** → tap to stop
+Example: `BLASTER_MODEL=opus BLASTER_SCREENSHOTS=auto blaster-bridge`
+
+## Example, step by step: "Open YouTube and search lo-fi music"
+1. You long-press the 🎙 bubble and say the command. Speech-to-text turns it into text.
+2. It is not a simple command, so PhonePilot puts it in the queue. The bubble turns red ■.
+3. `blaster-bridge` (waiting on `GET /next`) receives it and starts `claude -p` with the phone tools.
+4. Claude calls `read_screen` → gets the numbered list of what is on screen + a screenshot.
+5. Claude calls `open_app("YouTube")` → PhonePilot opens YouTube and returns the new screen.
+6. Claude calls `tap` on the Search icon, then `type_text("lo-fi music", press_enter = true)`.
+7. Claude checks the new screen shows results and replies "Showing lo-fi music results on YouTube."
+8. The bridge sends that sentence with `POST /done`. PhonePilot shows it and speaks it. The bubble turns blue again.
+
+Press the red ■ any time: PhonePilot refuses further actions and the bridge stops Claude within ~2 seconds.
+
+## Safety and privacy
+- The link only listens on 127.0.0.1 (this phone) and needs the token. If you think the token leaked, tap **Make a new secret token** and paste the new setup command in Termux.
+- Claude Code runs with **no built-in tools** (no shell, no file editing). It can only use the phone tools.
+- "Ask me before sending, paying, deleting or calling" (on by default) shows a Yes/No popup before risky actions.
+- While Claude works on a command, the screen text and screenshots are sent to Anthropic. Do not run it on screens with passwords, OTPs or bank details.
 
 ## Commands to try
 - "Set an alarm for 6:30 am"
@@ -78,24 +125,11 @@ Now a blue 🎙 bubble floats over every app:
 - "What's my battery?"
 
 ## Honest limits
-- Speed: about 1–3 seconds per step. A 5-step task takes ~10–15 s.
+- Needs internet for anything except the instant simple commands.
+- Speed: about 2–5 seconds per step (network + Claude). A 5-step task takes ~15–30 s.
 - Banking/UPI apps (GPay, PhonePe, bank apps) usually **block** accessibility control on purpose. That is a security feature, not a bug.
-- Games and apps drawn without text (maps, some camera screens) need `look_at_screen` (vision) and are less reliable.
-- Long tasks across many apps can still go wrong. Even the best large cloud models finish ~60–80% of hard phone tasks in research tests, so check important results.
+- Games and apps drawn without text (maps, some camera screens) rely on screenshots and are less reliable.
+- Long tasks across many apps can still go wrong, so check important results.
+- Each command uses your Claude plan's usage limits. Screenshots make each step use more.
 - It cannot unlock the phone; the screen must be unlocked.
-- "Speak to Gemma directly" (the model listens to raw audio) works only from the app screen, because Android only allows the mic while the app is open.
 
-## Files
-| File | What it does |
-|---|---|
-| `Brain.kt` | Loads Gemma 4 E4B on GPU (falls back to CPU) |
-| `Agent.kt` | The step-by-step loop + instructions given to the model |
-| `Tools.kt` | List of 25 actions the model can choose, and runs them |
-| `ScreenReader.kt` | Turns the screen into a numbered list for the model |
-| `UiActions.kt` | Tap, type, scroll, swipe, keys, screenshot |
-| `PhoneActions.kt` | Direct actions: apps, alarm, timer, call, SMS, WhatsApp, flashlight, volume, settings, maps |
-| `Overlay.kt` | Floating 🎙 bubble, status line, Yes/No panel |
-| `Voice.kt` | Offline speech-to-text, text-to-speech, WAV recorder |
-| `AgentService.kt` | The Accessibility Service that ties it together |
-| `MainActivity.kt` | Setup screen |
-| `ModelManager.kt` | Downloads / stores the model file |
