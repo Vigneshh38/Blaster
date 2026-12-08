@@ -21,7 +21,9 @@ set -e
 export DEBIAN_FRONTEND=noninteractive
 export PATH="\$HOME/.local/bin:\$PATH"
 apt-get update
-apt-get install -y nodejs npm git curl ca-certificates
+apt-get install -y nodejs git curl ca-certificates
+# Newer Node.js (e.g. from NodeSource) already includes npm and clashes with Ubuntu's npm package.
+command -v npm >/dev/null 2>&1 || apt-get install -y npm
 if ! command -v claude >/dev/null 2>&1; then curl -fsSL https://claude.ai/install.sh | bash; fi
 if [ -d "\$HOME/Blaster/.git" ]; then
   git -C "\$HOME/Blaster" fetch -q origin $BRANCH

@@ -8,8 +8,9 @@ echo "== Blaster bridge setup =="
 
 if ! command -v node >/dev/null 2>&1; then
   echo "Installing Node.js…"
-  apt update && apt install -y nodejs npm
+  apt update && apt install -y nodejs
 fi
+command -v npm >/dev/null 2>&1 || apt install -y npm   # only if this Node.js has no npm built in
 NODE_MAJOR="$(node -p 'process.versions.node.split(".")[0]')"
 if [ "$NODE_MAJOR" -lt 18 ]; then
   echo "Node.js $NODE_MAJOR is too old (need 18 or newer)."; exit 1
