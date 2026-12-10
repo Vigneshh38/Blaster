@@ -33,12 +33,33 @@ You: "Message Amma on WhatsApp I'll be late"
 - **Accessibility Service** – an Android feature that lets an app read the screen and press buttons (screen readers for blind users use it).
 - **Token** – a secret password shared by the app and the bridge, so no other app on your phone can control it.
 
+## What it can do (v3, personal assistant)
+
+| Feature | Try saying / typing |
+|---|---|
+| 🧠 **Memory of you** — saved facts Claude reads before every command (edit in 🧠) | "Remember that Amma is the contact Amma Jio" · "Forget my gym time" |
+| 💬 **Follow-ups** — knows the last few commands (20 min) | "Message Amma I'll be late" → "send the same to Appa" |
+| 💭 **Chat screen + history** — the app opens to a chat with live steps | type or tap 🎙 in the app |
+| 🇮🇳 **Tamil / Tanglish** — replies in your style; Tamil voice switch in ⚙ | "YouTube-la lo-fi music podu" · "Jeeva enna sonna?" |
+| 🔔 **Reads notifications** — WhatsApp, SMS, mail; OTPs always hidden | "What did Jeeva say?" · "Any important messages?" |
+| 🌐 **Web answers** — weather, news, scores, facts | "Chennai weather?" · "India score?" |
+| 📅 **Calendar** — read and add events | "What's on tomorrow?" · "Add lab viva Friday 10 am" |
+| ⏰ **Reminders** — notification + spoken | "Remind me in 20 minutes to take the clothes out" |
+| 🔁 **Routines** — commands that run by themselves | "Every day at 7 am give me a briefing: weather, calendar, messages" |
+| 🗣 **"Hey Blaster" wake word** — offline (Vosk), switch in ⚙ | "Hey Blaster" … then your command |
+
 ## Parts
 
 | Part | Where | What it does |
 |---|---|---|
 | `Bridge.kt` | app | Tiny local web server on 127.0.0.1:8765 (token protected): gives commands to the bridge, runs Claude's tool calls |
 | `Agent.kt` | app | Runs a command: instant path for simple commands, otherwise sends it to Claude and speaks the answer |
+| `Personal.kt` | app | Memory facts, chat history, follow-up context, voice language — sent to Claude with each command |
+| `ChatActivity.kt` | app | Main screen: chat, live steps, 🧠 memory and ⏰ routines dialogs |
+| `NotifListener.kt` | app | Keeps recent notifications in memory for Claude (OTPs hidden) |
+| `CalendarActions.kt` | app | Read and add calendar events |
+| `Schedules.kt` | app | Reminders and routines (AlarmManager), re-set after reboot |
+| `WakeWordService.kt` | app | Offline "Hey Blaster" wake word (Vosk; model downloaded once) |
 | `Tools.kt` | app | The 24 actions Claude can use, and the code that runs them |
 | `ScreenReader.kt` | app | Turns the screen into a numbered list |
 | `UiActions.kt` | app | Tap, type, scroll, swipe, keys, screenshot |
@@ -47,7 +68,7 @@ You: "Message Amma on WhatsApp I'll be late"
 | `Overlay.kt` | app | Floating 🎙 bubble, status line, Yes/No panel |
 | `Voice.kt` | app | Speech-to-text and text-to-speech |
 | `AgentService.kt` | app | The Accessibility Service that ties it together and starts the bridge server |
-| `MainActivity.kt` | app | Setup screen |
+| `MainActivity.kt` | app | Setup screen (⚙): permissions, Claude link, notification access, Tamil, wake word |
 | `termux-bridge/bridge.mjs` | Termux | Waits for commands, runs `claude -p`, sends back the answer, stops Claude when you press ■ |
 | `termux-bridge/blaster-mcp.mjs` | Termux | MCP server: Claude's phone tools → the app |
 | `termux-bridge/system-prompt.md` | Termux | Instructions Claude follows (edit this to change its behaviour) |
@@ -83,6 +104,7 @@ Every day after that: open Termux and type `blaster`.
 |---|---|---|
 | `BLASTER_MODEL` | `sonnet` | Which Claude model. `sonnet` is fast; `opus` is smarter but slower. Empty = Claude Code's default |
 | `BLASTER_SCREENSHOTS` | `always` | `always` = screenshot after each action (most accurate). `auto` = only when Claude asks (faster, uses less data) |
+| `BLASTER_WEB` | `1` | `0` turns off web search |
 
 Example (inside Ubuntu): `BLASTER_MODEL=opus BLASTER_SCREENSHOTS=auto blaster-bridge`
 
@@ -103,6 +125,9 @@ Press the red ■ any time: PhonePilot refuses further actions and the bridge st
 - Claude Code runs with **no built-in tools** (no shell, no file editing). It can only use the phone tools.
 - "Ask me before sending, paying, deleting or calling" (on by default) shows a Yes/No popup before risky actions.
 - While Claude works on a command, the screen text and screenshots are sent to Anthropic. Do not run it on screens with passwords, OTPs or bank details.
+- Notifications stay in the phone's memory (not saved to disk) and are only sent to Claude when a command asks for them; numbers in OTP/code messages are replaced with ••••.
+- Memory facts and chat history are stored only in the app's private storage. Edit or clear them from 🧠 in the chat screen.
+- The wake word runs fully offline: Vosk only knows the words "hey blaster", and no audio leaves the phone until you speak a command.
 
 ## Commands to try
 - "Set an alarm for 6:30 am"

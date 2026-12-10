@@ -41,6 +41,10 @@ if [ ! -s "$HOME/.blaster/token" ]; then
   echo "No token yet. In the PhonePilot app tap '4. Connect Claude', paste it in Termux, press Enter, then type: blaster"
   exit 1
 fi
+# Get the newest bridge code each start (quick; skipped when offline).
+if timeout 25 git -C "$HOME/Blaster" pull -q --ff-only 2>/dev/null; then
+  ( cd "$HOME/Blaster/termux-bridge" && [ package.json -nt node_modules ] && npm install --omit=dev --no-audit --no-fund -q ) || true
+fi
 if ! claude auth status >/dev/null 2>&1; then
   echo
   echo "First time only: log in to your Claude account."
