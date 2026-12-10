@@ -13,8 +13,9 @@ android {
         applicationId = "com.vignesh.phonepilot"
         minSdk = 31          // Android 12+ (needed for on-device speech + screenshots)
         targetSdk = 36
-        versionCode = 2
-        versionName = "2.0-claude"
+        versionCode = 3
+        versionName = "3.0-personal"
+        ndk { abiFilters += "arm64-v8a" }   // the wake word engine ships native code; phones today are 64-bit ARM
     }
 
     buildTypes {
@@ -36,4 +37,7 @@ kotlin {
 
 dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // "Hey Blaster" wake word: Vosk offline speech engine (model is downloaded by the app)
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 }

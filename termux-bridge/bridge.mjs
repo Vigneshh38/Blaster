@@ -18,12 +18,40 @@ const LOCAL_CLAUDE = join(homedir(), ".local", "bin", "claude");
 const CLAUDE = process.env.BLASTER_CLAUDE_BIN || (existsSync(LOCAL_CLAUDE) ? LOCAL_CLAUDE : "claude");
 const MODEL = process.env.BLASTER_MODEL || "sonnet"; // sonnet = fast; set BLASTER_MODEL=opus for hardest tasks
 const JOB_TIMEOUT_MS = 14 * 60_000;
+const WEB = process.env.BLASTER_WEB !== "0";        // web search for weather, news, facts (set BLASTER_WEB=0 to turn off)
 const WORK_DIR = join(homedir(), ".blaster", "work"); // empty folder, so Claude has no files to wander into
 const SYSTEM_PROMPT = readFileSync(join(HERE, "system-prompt.md"), "utf8");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
 const oneLine = (s, n = 140) => String(s).replace(/\s+/g, " ").trim().slice(0, n);
+
+/**
+ * The message Claude gets: time, where the command came from, what it knows about you (memory),
+ * the last few turns (so follow-ups like "send it to him too" work), then the new command.
+ */
+export function buildPrompt(job) {
+  const c = job.context || {};
+  const parts = [];
+  if (c.now) parts.push(`Now: ${c.now}`);
+  if (c.source === "routine") {
+    parts.push("This command comes from a scheduled ROUTINE. The user may not be looking at the phone: do not use ask_user; do what you can and give a short spoken summary.");
+  } else if (c.source) {
+    parts.push(`The user gave this command by ${c.source === "chat" ? "typing in the Blaster chat screen" : "voice"}.`);
+  }
+  if (c.voice_language === "ta-IN") parts.push("The user's voice language is set to Tamil.");
+  const mem = Array.isArray(c.memory) ? c.memory : [];
+  parts.push(mem.length
+    ? "What you know about the user (saved memory):\n" + mem.map((f) => "- " + f).join("\n")
+    : "What you know about the user: nothing saved yet.");
+  const recent = Array.isArray(c.recent) ? c.recent : [];
+  if (recent.length) {
+    parts.push("Recent conversation, oldest first (use it for follow-ups like \"him\", \"that\", \"again\", \"same for Jeeva\"):\n" +
+      recent.map((t) => `User: ${t.user}\nYou: ${t.you}`).join("\n"));
+  }
+  parts.push(`NEW COMMAND:\n${job.command}`);
+  return parts.join("\n\n");
+}
 
 /** Flags for one headless Claude Code run. Some can be dropped if an older Claude Code does not know them. */
 function claudeArgs(job) {
@@ -48,8 +76,8 @@ function claudeArgs(job) {
     ["--system-prompt", SYSTEM_PROMPT],
     ["--strict-mcp-config"],
     ["--mcp-config", JSON.stringify(mcp)],
-    ["--allowedTools", "mcp__blaster"],   // every phone tool, nothing else
-    ["--tools", ""],                       // no built-in tools (no Bash, no file editing)
+    ["--allowedTools", WEB ? "mcp__blaster WebSearch WebFetch" : "mcp__blaster"],  // phone tools (+ web), nothing else
+    ["--tools", WEB ? "WebSearch,WebFetch" : ""],   // no Bash, no file editing; only web search/read
     ["--permission-mode", "dontAsk"],      // anything not allowed above is refused, never asked
     ["--no-session-persistence"],
     ...(MODEL ? [["--model", MODEL]] : []),
@@ -65,7 +93,7 @@ function runClaude(job, args, isCancelled) {
       stdio: ["pipe", "pipe", "pipe"],
     });
     child.stdin.on("error", () => {});
-    child.stdin.end(job.command);
+    child.stdin.end(buildPrompt(job));
     let result = null;
     let isError = false;
     let lastText = "";
@@ -162,7 +190,7 @@ async function main() {
     console.log("No Blaster token yet.\nIn the Blaster app tap 'Connect Claude: copy the Termux setup command', paste it here, press Enter, then run blaster-bridge again.");
     process.exit(1);
   }
-  log(`Blaster bridge started. Model: ${MODEL || "Claude Code default"}. Waiting for commands from ${BLASTER_URL} …`);
+  log(`Blaster bridge started. Model: ${MODEL || "Claude Code default"}. Web search: ${WEB ? "on" : "off"}. Waiting for commands from ${BLASTER_URL} …`);
   log("Keep this running. Press Ctrl+C to stop.");
   let warned = false;
   for (;;) {
@@ -180,4 +208,4 @@ async function main() {
   }
 }
 
-main();
+if (!process.env.BLASTER_NO_MAIN) main();   // tests import this file without starting the loop

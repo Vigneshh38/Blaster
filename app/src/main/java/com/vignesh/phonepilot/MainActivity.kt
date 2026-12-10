@@ -20,6 +20,11 @@ import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 
 /** Setup screen: permissions, turn on the service, connect Claude (Termux), test commands. */
@@ -30,6 +35,8 @@ class MainActivity : Activity() {
     private lateinit var historyText: TextView
     private lateinit var lastLogText: TextView
     private lateinit var commandBox: EditText
+    private lateinit var wakeSwitch: Switch
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private val permissions = arrayOf(
         Manifest.permission.RECORD_AUDIO,
@@ -38,6 +45,8 @@ class MainActivity : Activity() {
         Manifest.permission.READ_CONTACTS,
         Manifest.permission.READ_PHONE_STATE,
         Manifest.permission.POST_NOTIFICATIONS,
+        Manifest.permission.READ_CALENDAR,
+        Manifest.permission.WRITE_CALENDAR,
     )
 
     private val refresher = object : Runnable {
@@ -65,7 +74,7 @@ class MainActivity : Activity() {
             setOnClickListener { onClick() }
         }
 
-        root.addView(title("PhonePilot", 26f))
+        root.addView(title("Blaster setup", 26f))
         root.addView(TextView(this).apply {
             text = "Claude controls your phone. Brain: Claude Code running in Termux on this phone. Hands: Blaster."
             setTextColor(0xFFB0BEC5.toInt())
@@ -79,7 +88,7 @@ class MainActivity : Activity() {
         root.addView(statusText)
 
         root.addView(title("Setup (do these once, in order)", 17f))
-        root.addView(btn("1. Give permissions (mic, calls, SMS, contacts)") { requestPermissions(permissions, 1) })
+        root.addView(btn("1. Give permissions (mic, calls, SMS, contacts, calendar)") { requestPermissions(permissions, 1) })
         root.addView(btn("2. Allow restricted settings (needed once on Android 13+)") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             toast("Tap ⋮ (top right) → Allow restricted settings")
@@ -96,7 +105,34 @@ class MainActivity : Activity() {
             toast("New token made. Copy the setup command again and run it in Termux.")
         })
 
-        root.addView(btn("5. Link the Plus Key (tap, then press the Plus Key)") {
+        root.addView(btn("5. Allow notification access (to read your messages)") {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            toast("Find PhonePilot → turn ON. One-time codes (OTPs) are always hidden from Claude.")
+        })
+
+        root.addView(title("Voice", 17f))
+        root.addView(Switch(this).apply {
+            text = "Speak to me in Tamil (தமிழ்) — uses Google's online speech for Tamil"
+            setTextColor(Color.WHITE)
+            isChecked = Personal.voiceLanguage(this@MainActivity) == "ta-IN"
+            setOnCheckedChangeListener { _, v -> Personal.setVoiceLanguage(this@MainActivity, if (v) "ta-IN" else "en-IN") }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) }
+        })
+        root.addView(TextView(this).apply {
+            text = "Tanglish (\"YouTube-la song podu\") works in either mode. Claude replies in the language you use."
+            setTextColor(0xFF90A4AE.toInt()); textSize = 12f
+        })
+        wakeSwitch = Switch(this).apply {
+            text = "\"Hey Blaster\" wake word (offline, ~36 MB one-time download, uses some battery)"
+            setTextColor(Color.WHITE)
+            isChecked = WakeWordService.enabled(this@MainActivity)
+            setOnCheckedChangeListener { _, v -> onWakeToggle(v) }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        }
+        root.addView(wakeSwitch)
+
+        root.addView(title("Extra ways to open Blaster", 17f))
+        root.addView(btn("6. Link the Plus Key (tap, then press the Plus Key)") {
             val svc = AgentService.instance ?: return@btn toast("Turn on PhonePilot in Accessibility first.")
             svc.learnKey = true
             toast("Now press the Plus Key on the side of your phone")
@@ -148,6 +184,29 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); handler.post(refresher) }
     override fun onPause() { super.onPause(); handler.removeCallbacks(refresher) }
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    private fun onWakeToggle(on: Boolean) {
+        WakeWordService.setEnabled(this, on)
+        if (!on) { WakeWordService.stop(this); return }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(permissions, 1)
+        }
+        if (WakeWordService.modelReady(this)) { WakeWordService.start(this)?.let { toast(it) }; return }
+        if (WakeWordService.downloadPercent >= 0) return
+        toast("Downloading the wake word model (~36 MB)…")
+        scope.launch {
+            val err = WakeWordService.downloadModel(this@MainActivity)
+            if (err != null) {
+                toast(err)
+                WakeWordService.setEnabled(this@MainActivity, false)
+                wakeSwitch.isChecked = false
+            } else {
+                toast("Ready! Say \"Hey Blaster\".")
+                WakeWordService.start(this@MainActivity)?.let { toast(it) }
+            }
+        }
+    }
 
     private fun refresh() {
         val svc = AgentService.instance
@@ -162,7 +221,17 @@ class MainActivity : Activity() {
         }
         val plusKey = if (Prefs.prefs(this).getInt("plus_key", -1) != -1) "✅ Linked" else "– Not linked"
         val speech = if (svc?.voice?.hasRecognizer() == true) "✅ Available" else "–"
-        statusText.text = "Accessibility: $service\nPermissions: $perms\nClaude: $claude\nSpeech: $speech\nPlus Key: $plusKey"
+        val notif = if (NotifListener.isEnabled(this)) "✅ Allowed" else "❌ Off (step 5)"
+        val pct = WakeWordService.downloadPercent
+        val wake = when {
+            pct >= 0 -> "⬇ Downloading model… $pct%"
+            !WakeWordService.enabled(this) -> "– Off"
+            WakeWordService.isRunning -> "✅ Listening for \"Hey Blaster\""
+            !WakeWordService.modelReady(this) -> "❌ Model missing (turn the switch off and on)"
+            else -> "⏸ Starts when you open the Blaster app"
+        }
+        statusText.text = "Accessibility: $service\nPermissions: $perms\nClaude: $claude\nNotifications: $notif\n" +
+            "Speech: $speech\nWake word: $wake\nPlus Key: $plusKey"
 
         lastLogText.text = Prefs.prefs(this).getString("last_log", "No runs yet.")
         val arr = runCatching { JSONArray(Prefs.prefs(this).getString("history", "[]")) }.getOrElse { JSONArray() }

@@ -82,6 +82,41 @@ class Tools(private val svc: AgentService) {
         spec("open_url", "Open a website link.", P("url", "string", "The web address")),
         spec("navigate_to", "Start map navigation to a place.", P("destination", "string", "Place or address")),
         spec("device_info", "Get the current time, date and battery level."),
+        // ---- personal memory
+        spec("remember", "Save a lasting fact about the user so you know it in every future command: who a name means (e.g. \"Amma = contact 'Amma Jio'\"), likes, habits, places, preferred apps. Use when the user says remember, or after you learn something useful.",
+            P("fact", "string", "One short fact in plain words")),
+        spec("forget", "Delete saved facts that contain these words.",
+            P("words", "string", "Words that appear in the fact(s) to delete")),
+        // ---- notifications
+        spec("read_notifications", "Read recent notifications (WhatsApp, SMS, email and other apps), newest first. Use for 'what did X say', 'any new messages', 'summarise my notifications'. One-time codes are hidden.",
+            P("app", "string", "Only from this app, e.g. WhatsApp, Gmail, Messages", required = false),
+            P("contains", "string", "Only notifications containing this name or word", required = false),
+            P("hours", "integer", "How far back, 1-72. Default 24", required = false),
+            P("limit", "integer", "Max items, 1-40. Default 15", required = false)),
+        // ---- calendar
+        spec("calendar_events", "List calendar events from now on.",
+            P("days", "integer", "How many days ahead, 1-60. Default 1 (today)", required = false),
+            P("search", "string", "Only events whose title contains this", required = false)),
+        spec("add_calendar_event", "Add an event to the phone's calendar (with a 10-minute alert).",
+            P("title", "string", "Event title"),
+            P("start", "string", "Start as YYYY-MM-DD HH:MM (24-hour, phone time)"),
+            P("duration_minutes", "integer", "Default 60", required = false),
+            P("location", "string", "Optional place", required = false)),
+        // ---- reminders and routines
+        spec("set_reminder", "Remind the user at a time: Blaster shows a notification and speaks it. Give either at or in_minutes.",
+            P("text", "string", "What to remind, e.g. Call Amma"),
+            P("at", "string", "YYYY-MM-DD HH:MM (24-hour, phone time)", required = false),
+            P("in_minutes", "integer", "Minutes from now", required = false)),
+        spec("list_schedules", "List the user's reminders and routines with their # numbers."),
+        spec("cancel_reminder", "Cancel a reminder by its # number (see list_schedules).",
+            P("id", "integer", "Reminder number")),
+        spec("add_routine", "Save a routine: a command Blaster runs by itself at a time on chosen days, e.g. a 7:00 morning briefing. The command is run like the user said it, and the answer is spoken and shown as a notification.",
+            P("name", "string", "Short name, e.g. Morning briefing"),
+            P("time", "string", "HH:MM, 24-hour"),
+            P("days", "string", "daily, weekdays, weekends, or days like mon,wed,fri"),
+            P("command", "string", "The full command to run, written as the user would say it")),
+        spec("delete_routine", "Delete a routine by its # number (see list_schedules).",
+            P("id", "integer", "Routine number")),
         spec("ask_user", "Ask the user a question when the command is unclear or a choice is needed. Returns their answer.",
             P("question", "string", "Short, clear question")),
         spec("finish", "Call when the task is done (or impossible). The summary is spoken to the user.",
@@ -234,6 +269,45 @@ class Tools(private val svc: AgentService) {
             "navigate_to" -> { val r = phone.navigateTo(a.optString("destination")); delay(700); afterAction(true, r) }
             "device_info" -> Outcome(true, phone.deviceInfo())
 
+            "remember" -> Outcome(true, Personal.remember(svc, a.optString("fact")))
+            "forget" -> Outcome(true, Personal.forget(svc, a.optString("words")))
+
+            "read_notifications" -> {
+                val r = NotifListener.query(svc, a.optString("app").ifBlank { null }, a.optString("contains").ifBlank { null },
+                    a.optInt("limit", 15), a.optInt("hours", 24))
+                Outcome(!r.startsWith("ERROR"), r)
+            }
+
+            "calendar_events" -> Outcome(true, CalendarActions(svc).events(a.optInt("days", 1), a.optString("search").ifBlank { null }))
+            "add_calendar_event" -> {
+                val start = Schedules.parseTime(a.optString("start"))
+                    ?: return Outcome(false, "start must look like 2026-12-31 18:30")
+                val r = CalendarActions(svc).addEvent(a.optString("title"), start, a.optInt("duration_minutes", 60), a.optString("location").ifBlank { null })
+                Outcome(!r.startsWith("ERROR"), r)
+            }
+
+            "set_reminder" -> {
+                val at = when {
+                    a.optInt("in_minutes", 0) > 0 -> System.currentTimeMillis() + a.optInt("in_minutes") * 60_000L
+                    a.optString("at").isNotBlank() -> Schedules.parseTime(a.optString("at"))
+                        ?: return Outcome(false, "at must look like 2026-12-31 18:30")
+                    else -> return Outcome(false, "Give at (YYYY-MM-DD HH:MM) or in_minutes.")
+                }
+                val r = Schedules.addReminder(svc, a.optString("text"), at)
+                Outcome(r.startsWith("Reminder set"), r)
+            }
+            "list_schedules" -> Outcome(true, Schedules.listAll(svc))
+            "cancel_reminder" -> Outcome(true, Schedules.cancelReminder(svc, a.optInt("id", -1)))
+            "add_routine" -> {
+                val t = Regex("^(\\d{1,2}):(\\d{2})$").find(a.optString("time").trim())
+                    ?: return Outcome(false, "time must be HH:MM in 24-hour format, e.g. 07:00")
+                val days = Schedules.parseDays(a.optString("days", "daily"))
+                    ?: return Outcome(false, "days must be daily, weekdays, weekends or like mon,wed,fri")
+                val r = Schedules.addRoutine(svc, a.optString("name"), t.groupValues[1].toInt(), t.groupValues[2].toInt(), days, a.optString("command"))
+                Outcome(r.startsWith("Routine saved"), r)
+            }
+            "delete_routine" -> Outcome(true, Schedules.deleteRoutine(svc, a.optInt("id", -1)))
+
             "ask_user" -> {
                 val answer = svc.overlay.ask(a.optString("question"))
                 if (answer.isNullOrBlank()) Outcome(false, "The user did not answer. Stop and tell the user what you need.")
@@ -243,7 +317,7 @@ class Tools(private val svc: AgentService) {
             else -> Outcome(false, "Unknown tool \"$name\".")
         }
     } catch (e: SecurityException) {
-        Outcome(false, "Permission missing for $name. Tell the user to open PhonePilot and tap Grant permissions.")
+        Outcome(false, "Permission missing for $name. Tell the user to open the PhonePilot setup screen and tap 'Give permissions'.")
     } catch (e: Exception) {
         Outcome(false, "Failed: ${e.message}")
     } }

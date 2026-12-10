@@ -242,6 +242,7 @@ class Overlay(private val svc: AgentService) {
     // ------------------------------------------------------------------ public API used by the agent
 
     fun status(text: String) = onMain {
+        svc.liveStatus = text
         statusView.text = text
         statusView.visibility = View.VISIBLE
         main.removeCallbacks(hideStatus)

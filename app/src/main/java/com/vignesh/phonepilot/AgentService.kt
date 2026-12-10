@@ -9,8 +9,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * The always-running part of PhonePilot.
@@ -32,6 +30,10 @@ class AgentService : AccessibilityService() {
     val bridge by lazy { Bridge(this) }
     @Volatile var lastEventAt = 0L
         private set
+    /** The command being worked on right now (shown in the chat screen). */
+    @Volatile var currentCommand: String? = null
+    /** Latest status line ("Step 3: tapping item 7"), shown live in the chat screen. */
+    @Volatile var liveStatus: String = ""
     private var job: Job? = null
 
     val isRunning get() = job?.isActive == true
@@ -43,6 +45,7 @@ class AgentService : AccessibilityService() {
         voice = Voice(this)
         overlay.show()
         bridge.start()
+        Schedules.rescheduleAll(this)
         overlay.status(
             bridge.lastError?.let { "PhonePilot: $it" }
                 ?: "PhonePilot ready. Type blaster in Termux, then long-press 🎙 to speak."
@@ -103,9 +106,11 @@ class AgentService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun runCommand(text: String) {
-        if (isRunning) { overlay.status("Busy. Tap ■ to stop the current task."); return }
-        job = scope.launch { Agent(this@AgentService).run(text) }
+    /** Starts a command. Returns false if another command is still running. */
+    fun runCommand(text: String, source: String = "voice"): Boolean {
+        if (isRunning) { overlay.status("Busy. Tap ■ to stop the current task."); return false }
+        job = scope.launch { Agent(this@AgentService, source).run(text) }
+        return true
     }
 
     fun stopCommand() {
@@ -121,14 +126,5 @@ class AgentService : AccessibilityService() {
             if (heard.isNullOrBlank()) overlay.speechProblem()
             else { overlay.status("You said: \"$heard\""); runCommand(heard) }
         }
-    }
-
-    /** Keeps the last 30 commands so the app screen can show them. */
-    fun addHistory(command: String, result: String) {
-        val p = Prefs.prefs(this)
-        val arr = runCatching { JSONArray(p.getString("history", "[]")) }.getOrElse { JSONArray() }
-        arr.put(JSONObject().put("c", command).put("r", result).put("t", System.currentTimeMillis()))
-        while (arr.length() > 30) arr.remove(0)
-        p.edit().putString("history", arr.toString()).apply()
     }
 }

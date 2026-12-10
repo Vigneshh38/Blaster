@@ -11,7 +11,11 @@ const JOB_ID = process.env.BLASTER_JOB_ID || "";
 // "always" = send a screenshot after every action (most accurate). "auto" = only when Claude asks (look_at_screen).
 const SCREENSHOTS = (process.env.BLASTER_SCREENSHOTS || "always").toLowerCase();
 // Actions that do not change the screen: no need for a screenshot after them.
-const NO_PICTURE = new Set(["device_info", "set_alarm", "set_timer", "flashlight", "set_volume", "media_control", "send_sms", "ask_user"]);
+const NO_PICTURE = new Set([
+  "device_info", "set_alarm", "set_timer", "flashlight", "set_volume", "media_control", "send_sms", "ask_user",
+  "remember", "forget", "read_notifications", "calendar_events", "add_calendar_event",
+  "set_reminder", "list_schedules", "cancel_reminder", "add_routine", "delete_routine",
+]);
 
 const server = new Server(
   { name: "blaster", version: "2.0.0" },

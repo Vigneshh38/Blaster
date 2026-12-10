@@ -66,7 +66,7 @@ class Bridge(private val svc: AgentService) {
     }
 
     /** One command waiting for / being worked on by Claude. */
-    class Task(val id: String, val command: String) {
+    class Task(val id: String, val command: String, val source: String) {
         val result = CompletableDeferred<String>()
         @Volatile var cancelled = false
         @Volatile var picked = false
@@ -123,8 +123,8 @@ class Bridge(private val svc: AgentService) {
      * If the coroutine is cancelled (user pressed ■), the job is marked cancelled so the
      * bridge stops Claude and every later tool call is refused.
      */
-    suspend fun submit(command: String, onWaiting: (String) -> Unit): String {
-        val job = Task(UUID.randomUUID().toString().take(8), command)
+    suspend fun submit(command: String, source: String, onWaiting: (String) -> Unit): String {
+        val job = Task(UUID.randomUUID().toString().take(8), command, source)
         current = job
         pending.value = job
         // Tell the user if Termux has not picked the command up after a few seconds.
@@ -187,7 +187,7 @@ class Bridge(private val svc: AgentService) {
     private suspend fun route(method: String, path: String, q: Map<String, String>, body: JSONObject): JSONObject = when ("$method $path") {
         "GET /ping" -> {
             lastPollAt = SystemClock.elapsedRealtime()
-            JSONObject().put("ok", true).put("app", "blaster").put("version", 2).put("busy", current != null)
+            JSONObject().put("ok", true).put("app", "blaster").put("version", 3).put("busy", current != null)
         }
 
         "GET /next" -> {
@@ -199,6 +199,7 @@ class Bridge(private val svc: AgentService) {
                 job.picked = true
                 svc.overlay.status("Claude is thinking…")
                 JSONObject().put("id", job.id).put("command", job.command)
+                    .put("context", Personal.context(svc, job.source))
             } else JSONObject().put("id", JSONObject.NULL)
         }
 

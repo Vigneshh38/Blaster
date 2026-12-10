@@ -19,8 +19,9 @@ import kotlin.coroutines.resume
 
 /**
  * Ears and mouth.
- *  - listen(): offline speech-to-text using the phone's on-device recognizer.
- *  - speak(): offline text-to-speech.
+ *  - listen(): speech-to-text. English (India) uses the phone's on-device recognizer;
+ *    Tamil uses Google's recognizer (online), because on-device Tamil is rarely installed.
+ *  - speak(): text-to-speech. Tamil letters are spoken with a Tamil voice if the phone has one.
  */
 class Voice(private val ctx: Context) : TextToSpeech.OnInitListener {
 
@@ -36,9 +37,19 @@ class Voice(private val ctx: Context) : TextToSpeech.OnInitListener {
         if (ttsReady) tts.language = Locale("en", "IN")
     }
 
+    private val tamil = Locale("ta", "IN")
+    private val english = Locale("en", "IN")
+
     fun speak(text: String) {
-        if (ttsReady) tts.speak(text.take(400), TextToSpeech.QUEUE_FLUSH, null, "phonepilot")
+        if (!ttsReady) return
+        // Tamil script (U+0B80..U+0BFF) → Tamil voice, if installed; Tanglish/English → Indian English voice.
+        val hasTamil = text.any { it in '\u0B80'..'\u0BFF' }
+        val want = if (hasTamil && tts.isLanguageAvailable(tamil) >= TextToSpeech.LANG_AVAILABLE) tamil else english
+        if (tts.voice?.locale?.language != want.language) tts.language = want
+        tts.speak(text.take(600), TextToSpeech.QUEUE_FLUSH, null, "phonepilot")
     }
+
+    fun stopSpeaking() { if (ttsReady) tts.stop() }
 
     fun shutdown() {
         tts.stop(); tts.shutdown()
@@ -49,10 +60,18 @@ class Voice(private val ctx: Context) : TextToSpeech.OnInitListener {
 
     /** Listens once and returns what the user said, or null. Fully offline when on-device recognition exists. */
     suspend fun listen(onRms: ((Float) -> Unit)? = null, onPartial: ((String) -> Unit)? = null): String? = withContext(Dispatchers.Main) {
+        WakeWordService.pause()          // free the microphone for the real recognizer
+        try { listenOnce(onRms, onPartial) } finally { WakeWordService.resumeSoon() }
+    }
+
+    private suspend fun listenOnce(onRms: ((Float) -> Unit)?, onPartial: ((String) -> Unit)?): String? = withContext(Dispatchers.Main) {
         suspendCancellableCoroutine { cont ->
             lastError = 0
+            stopSpeaking()
+            val lang = Personal.voiceLanguage(ctx)
+            val englishOnDevice = lang == "en-IN" && SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx)
             val rec = when {
-                SpeechRecognizer.isOnDeviceRecognitionAvailable(ctx) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx)
+                englishOnDevice -> SpeechRecognizer.createOnDeviceSpeechRecognizer(ctx)
                 SpeechRecognizer.isRecognitionAvailable(ctx) -> SpeechRecognizer.createSpeechRecognizer(ctx)
                 else -> null
             }
@@ -63,10 +82,10 @@ class Voice(private val ctx: Context) : TextToSpeech.OnInitListener {
             }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, englishOnDevice)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, onPartial != null)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang)
             }
             rec.setRecognitionListener(object : RecognitionListener {
                 override fun onResults(results: Bundle?) {
