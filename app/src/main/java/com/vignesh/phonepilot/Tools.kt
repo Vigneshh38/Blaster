@@ -309,8 +309,9 @@ class Tools(private val svc: AgentService) {
             "delete_routine" -> Outcome(true, Schedules.deleteRoutine(svc, a.optInt("id", -1)))
 
             "ask_user" -> {
-                val answer = svc.overlay.ask(a.optString("question"))
-                if (answer.isNullOrBlank()) Outcome(false, "The user did not answer. Stop and tell the user what you need.")
+                val answer = try { svc.overlay.ask(a.optString("question")) }
+                    catch (e: Exception) { return Outcome(false, "Could not show the question on screen (${e.message}). Make a sensible choice yourself, or stop and say what you need.") }
+                if (answer.isNullOrBlank()) Outcome(false, "No answer within 2 minutes. Stop and tell the user what you need.")
                 else Outcome(true, "User answered: \"$answer\"")
             }
 

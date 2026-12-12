@@ -131,6 +131,17 @@ class MainActivity : Activity() {
         }
         root.addView(wakeSwitch)
 
+        root.addView(Switch(this).apply {
+            text = "Keep Blaster awake (recommended). Shows a small silent notification so Android doesn't freeze the link to Claude."
+            setTextColor(Color.WHITE)
+            isChecked = KeepAliveService.enabled(this@MainActivity)
+            setOnCheckedChangeListener { _, v ->
+                KeepAliveService.setEnabled(this@MainActivity, v)
+                if (v) KeepAliveService.start(this@MainActivity) else KeepAliveService.stop(this@MainActivity)
+            }
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        })
+
         root.addView(title("Extra ways to open Blaster", 17f))
         root.addView(btn("6. Link the Plus Key (tap, then press the Plus Key)") {
             val svc = AgentService.instance ?: return@btn toast("Turn on PhonePilot in Accessibility first.")

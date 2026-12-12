@@ -191,10 +191,14 @@ class Overlay(private val svc: AgentService) {
     private fun openPanel(title: String, withInput: Boolean, confirmMode: Boolean) = onMain {
         panelTitle.text = title
         input.visibility = if (withInput) View.VISIBLE else View.GONE
+        input.hint = if (pendingAnswer != null) "Type your answer…" else "Type a command…"
         rowCommand.visibility = if (confirmMode) View.GONE else View.VISIBLE
         rowConfirm.visibility = if (confirmMode) View.VISIBLE else View.GONE
         input.setText("")
-        if (!panelShown) { wm.addView(panel, panelParams); panelShown = true }
+        if (!panelShown) {
+            try { wm.addView(panel, panelParams); panelShown = true }
+            catch (e: IllegalStateException) { panelShown = true }   // already on screen
+        }
         if (withInput) input.requestFocus()
     }
 
@@ -278,15 +282,30 @@ class Overlay(private val svc: AgentService) {
     }
 
     /** Asks the user a question; they can type or tap Speak. */
+    /**
+     * Asks the user a question and waits up to 2 minutes. The user can answer in this panel
+     * (type or 🎙) or, if the chat screen is open, by typing in the chat.
+     */
     suspend fun ask(question: String): String? {
         val d = CompletableDeferred<String?>()
         pendingAnswer = d
-        openPanel(question, withInput = true, confirmMode = false)
-        svc.voice.speak(question)
-        val r = withTimeoutOrNull(90_000) { d.await() }
-        pendingAnswer = null
+        svc.pendingQuestion = question
+        try {
+            runCatching { openPanel(question, withInput = true, confirmMode = false) }
+            svc.voice.speak(question)
+            return withTimeoutOrNull(120_000) { d.await() }
+        } finally {
+            pendingAnswer = null
+            svc.pendingQuestion = null
+            closePanel()
+        }
+    }
+
+    /** Answers the current question (from the chat screen). Returns false if nothing is being asked. */
+    fun answer(text: String): Boolean {
+        val a = pendingAnswer ?: return false
         closePanel()
-        return r
+        return a.complete(text)
     }
 
     private fun onMain(block: () -> Unit) {

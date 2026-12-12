@@ -34,6 +34,8 @@ class AgentService : AccessibilityService() {
     @Volatile var currentCommand: String? = null
     /** Latest status line ("Step 3: tapping item 7"), shown live in the chat screen. */
     @Volatile var liveStatus: String = ""
+    /** A question Claude is waiting for you to answer (shown in the chat screen too). */
+    @Volatile var pendingQuestion: String? = null
     private var job: Job? = null
 
     val isRunning get() = job?.isActive == true

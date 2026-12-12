@@ -120,6 +120,7 @@ class ChatActivity : Activity() {
         handler.post(refresher)
         // The wake word needs an open app screen to (re)start, so do it here.
         if (WakeWordService.enabled(this) && !WakeWordService.isRunning) WakeWordService.start(this)
+        if (KeepAliveService.enabled(this)) KeepAliveService.start(this)
     }
 
     override fun onPause() { super.onPause(); handler.removeCallbacks(refresher) }
@@ -131,7 +132,10 @@ class ChatActivity : Activity() {
         val text = input.text.toString().trim()
         if (text.isEmpty()) return
         val svc = AgentService.instance ?: return toast("Turn on PhonePilot in Accessibility first (⚙ Setup).")
-        if (!svc.runCommand(text, "chat")) return toast("Busy with another command. Tap the red ■ bubble to stop it.")
+        if (svc.pendingQuestion != null) {
+            // Claude asked something: this text is the answer.
+            svc.overlay.answer(text)
+        } else if (!svc.runCommand(text, "chat")) return toast("Busy with another command. Tap the red ■ bubble to stop it.")
         input.setText("")
         (getSystemService(InputMethodManager::class.java)).hideSoftInputFromWindow(input.windowToken, 0)
         refresh()
@@ -166,7 +170,9 @@ class ChatActivity : Activity() {
 
         val turns = Personal.history(this).takeLast(60)
         val running = svc?.currentCommand
-        val sig = "${turns.size}|${turns.lastOrNull()?.time}|$running|${if (running != null) svc?.liveStatus else ""}"
+        val question = svc?.pendingQuestion
+        input.hint = if (question != null) "Type your answer…" else "Ask or tell Blaster… (English / தமிழ் / Tanglish)"
+        val sig = "${turns.size}|${turns.lastOrNull()?.time}|$running|${if (running != null) svc?.liveStatus else ""}|$question"
         if (sig == shownSignature) return
         val atBottom = !scroll.canScrollVertically(1)
         shownSignature = sig
@@ -186,7 +192,8 @@ class ChatActivity : Activity() {
         }
         if (running != null && turns.lastOrNull()?.command != running) {
             list.addView(bubble(running, user = true, meta = "now"))
-            list.addView(bubble("… ${svc?.liveStatus.orEmpty().ifBlank { "Thinking" }}", user = false, meta = null, live = true))
+            if (question != null) list.addView(bubble("❓ $question\n(type your answer below)", user = false, meta = null))
+            else list.addView(bubble("… ${svc?.liveStatus.orEmpty().ifBlank { "Thinking" }}", user = false, meta = null, live = true))
         }
         if (atBottom || running != null) scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }

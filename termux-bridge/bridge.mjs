@@ -131,6 +131,13 @@ function runClaude(job, args, isCancelled) {
               log("  tool:", c.name.replace("mcp__blaster__", ""), oneLine(JSON.stringify(c.input), 100));
             }
           }
+        } else if (m.type === "user") {
+          // Tool results: log a short line so problems are easy to see in Termux.
+          for (const c of m.message?.content || []) {
+            if (c.type !== "tool_result") continue;
+            const t = Array.isArray(c.content) ? c.content.filter((x) => x.type === "text").map((x) => x.text).join(" ") : String(c.content ?? "");
+            log("    →", oneLine(t.split("NEW SCREEN:")[0], 110));
+          }
         } else if (m.type === "system" && m.subtype === "api_retry" && m.attempt === 2) {
           api("POST", "/progress", { id: job.id, text: "Can't reach Claude (no internet?). Retrying…" }).catch(() => {});
         } else if (m.type === "result") {

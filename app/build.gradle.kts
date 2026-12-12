@@ -13,8 +13,8 @@ android {
         applicationId = "com.vignesh.phonepilot"
         minSdk = 31          // Android 12+ (needed for on-device speech + screenshots)
         targetSdk = 36
-        versionCode = 3
-        versionName = "3.0-personal"
+        versionCode = 4
+        versionName = "3.1-personal"
         ndk { abiFilters += "arm64-v8a" }   // the wake word engine ships native code; phones today are 64-bit ARM
     }
 
